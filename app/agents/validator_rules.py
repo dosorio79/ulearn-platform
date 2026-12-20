@@ -92,6 +92,7 @@ class BareExpressionRule(Rule):
     """Detect expressions whose result is neither used nor shown."""
 
     code = "expression_result_unused"
+    _correction_intent = "add_visible_output"
 
     def apply(self, tree: ast.AST, code: str) -> list[RuleOutcome]:
         outcomes: list[RuleOutcome] = []
@@ -106,11 +107,16 @@ class BareExpressionRule(Rule):
                 continue
             if _is_output_call(stmt.value):
                 continue
+            expression_source = ast.get_source_segment(code, stmt.value) or ""
 
             outcomes.append(
                 RuleOutcome(
                     code=self.code,
-                    context={"node_type": type(stmt.value).__name__},
+                    context={
+                        "node_type": type(stmt.value).__name__,
+                        "expression_source": expression_source.strip(),
+                        "correction_intent": self._correction_intent,
+                    },
                     line=getattr(stmt, "lineno", None),
                     col=getattr(stmt, "col_offset", None),
                 )
@@ -149,6 +155,7 @@ class MissingTerminalOperationRule(Rule):
     """Detect transformation or aggregation chains without execution."""
 
     code = "missing_terminal_operation"
+    _correction_intent = "add_execution_step"
 
     def apply(self, tree: ast.AST, code: str) -> list[RuleOutcome]:
         outcomes: list[RuleOutcome] = []
@@ -176,13 +183,46 @@ class MissingTerminalOperationRule(Rule):
                 outcomes.append(
                     RuleOutcome(
                         code=self.code,
-                        context={"chain": " -> ".join(methods)},
+                        context={
+                            "chain": " -> ".join(methods),
+                            "correction_intent": self._correction_intent,
+                        },
                         line=getattr(stmt, "lineno", None),
                         col=getattr(stmt, "col_offset", None),
                     )
                 )
 
         return outcomes
+
+
+class NoOutputRule(Rule):
+    """Detect code blocks that never produce visible output."""
+
+    code = "no_output"
+    _correction_intent = "add_visible_output"
+
+    def apply(self, tree: ast.AST, code: str) -> list[RuleOutcome]:
+        # NOTE:
+        # Under strict validation, blocks without visible output are rejected
+        # before rules are applied. As a result, this rule will not emit outcomes
+        # in strict mode. It exists for relaxed/static modes and intent completeness.
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in _OUTPUT_CALLS:
+                return []
+            if isinstance(func, ast.Attribute) and func.attr in _OUTPUT_CALLS:
+                return []
+        # Intent only: no concrete suggestion without an expression context.
+        return [
+            RuleOutcome(
+                code=self.code,
+                context={"correction_intent": self._correction_intent},
+                line=None,
+                col=None,
+            )
+        ]
 
 
 # ----------------------------
@@ -206,6 +246,7 @@ class RuleEngine:
         for rule in self._rules:
             outcomes.extend(rule.apply(tree, code))
 
+        outcomes = _attach_correction_suggestions(outcomes)
         outcomes = _apply_precedence(outcomes)
         return _dedupe_outcomes(outcomes)
 
@@ -214,6 +255,7 @@ def _default_rules() -> Iterable[Rule]:
     return (
         BareExpressionRule(),
         MissingTerminalOperationRule(),
+        NoOutputRule(),
         SuspiciousAttributeRule(),
     )
 
@@ -310,9 +352,33 @@ def _dedupe_outcomes(outcomes: list[RuleOutcome]) -> list[RuleOutcome]:
     return deduped
 
 
+def _attach_correction_suggestions(outcomes: list[RuleOutcome]) -> list[RuleOutcome]:
+    updated: list[RuleOutcome] = []
+    for outcome in outcomes:
+        intent = outcome.context.get("correction_intent")
+        if intent == "add_visible_output":
+            expression = outcome.context.get("expression_source", "")
+            if expression:
+                context = dict(outcome.context)
+                context["correction_suggestions"] = [
+                    {
+                        "intent": intent,
+                        "suggested_code": f"print({expression})",
+                    }
+                ]
+                outcome = RuleOutcome(
+                    code=outcome.code,
+                    context=context,
+                    line=outcome.line,
+                    col=outcome.col,
+                )
+        updated.append(outcome)
+    return updated
+
+
 def _freeze_value(value: Any) -> Any:
     if isinstance(value, list):
-        return tuple(value)
+        return tuple(_freeze_value(item) for item in value)
     if isinstance(value, dict):
         return tuple(sorted((k, _freeze_value(v)) for k, v in value.items()))
     return value

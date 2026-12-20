@@ -18,6 +18,19 @@ This repository was extracted from a larger monorepo during the AI Dev Tools Zoo
 - `.env` and `.env-example` organized with annotated sections.
 - Makefile adds a focused hint/test target.
 
+## [0.6.6] - 2026-12-20
+
+### Added
+- Dependabot configuration for Python, npm, and GitHub Actions dependencies.
+
+### Changed
+- Updated Python and frontend dependencies to address critical security advisories.
+- Updated Vite, Vitest, React Router, Zod, and PostCSS.
+- Moved frontend help content into the public frontend asset directory.
+
+### Fixed
+- Removed the exposed local OpenAI API key value from `.env`.
+
 ## [0.6.5] - 2026-01-25
 
 ### Added

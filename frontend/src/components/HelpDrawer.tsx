@@ -5,8 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 
-import helpContent from '../../../HELP.md?raw';
-import helpUrl from '../../../HELP.md?url';
+import helpContent from '../../public/help.md?raw';
 
 interface HelpDrawerProps {
   triggerLabel?: string;
@@ -66,7 +65,7 @@ export function HelpDrawer({ triggerLabel = 'Help' }: HelpDrawerProps) {
           <div className="mt-6 text-sm">
             <a
               className="text-primary underline-offset-4 hover:underline"
-              href={helpUrl}
+              href="/help.md"
               target="_blank"
               rel="noreferrer"
             >
